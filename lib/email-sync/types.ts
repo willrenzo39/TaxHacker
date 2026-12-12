@@ -36,6 +36,8 @@ export type EmailServer = {
   allowedExtensions: string[]
   lastSyncedAt?: string
   syncInterval?: number
+  // Read each new attachment with the AI as soon as it arrives (off unless switched on per mailbox).
+  autoAnalyze?: boolean
   status: string
 }
 
@@ -49,4 +51,13 @@ export type SyncResult = {
   lastProcessedUid?: number
   status: "connected" | "error"
   errorMessage?: string
+  // Only set when the mailbox has autoAnalyze on.
+  analysis?: AnalysisSummary
+}
+
+export type AnalysisSummary = {
+  analyzed: number
+  failed: number
+  skipped: number
+  tokensUsed: number
 }

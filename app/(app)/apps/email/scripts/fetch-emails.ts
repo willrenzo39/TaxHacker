@@ -10,6 +10,13 @@ async function main() {
   const errored = results.filter((r) => r.status === "error")
   console.log(`✅ Email sync complete. Servers: ${results.length}, attachments: ${total}, errors: ${errored.length}`)
   for (const e of errored) console.error(`   ❌ ${e.serverId}: ${e.errorMessage}`)
+  for (const r of results) {
+    if (!r.analysis) continue
+    const a = r.analysis
+    console.log(
+      `   🤖 ${r.serverId}: read ${a.analyzed}, failed ${a.failed}, left for later ${a.skipped}, tokens ${a.tokensUsed}`
+    )
+  }
 }
 
 main()

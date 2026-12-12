@@ -12,6 +12,7 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/files", () => ({ getDirectorySize: vi.fn(), getUserUploadsDirectory: vi.fn(() => "dir") }))
 vi.mock("@/models/users", () => ({ updateUser: vi.fn() }))
 vi.mock("@/lib/email-sync/imap-client", () => ({ realImapClient: { fetchMessages: vi.fn() } }))
+vi.mock("@/lib/analyze-file", () => ({ analyzeFile: vi.fn() }))
 
 const { syncServer, runEmailSync } = await import("./ingest")
 import { prisma } from "@/lib/db"
@@ -163,5 +164,77 @@ describe("runEmailSync storage recompute guard", () => {
     vi.mocked(realImapClient.fetchMessages).mockResolvedValue([])
     await runEmailSync({ userId: "u1" })
     expect(realImapClient.fetchMessages).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("syncServer with autoAnalyze", () => {
+  const receipt = (uid: number, name: string): ImapMessage => ({
+    uid,
+    attachments: [{ filename: name, contentType: "application/pdf", content: Buffer.from(name), size: name.length }],
+  })
+  const ingestAsFile = async (_u: User, input: { filename: string }) =>
+    ({ id: `file-${input.filename}`, filename: input.filename }) as unknown as File
+
+  it("does not call the AI when the mailbox has it switched off", async () => {
+    const analyze = vi.fn()
+    const result = await syncServer(makeServer(), user, {
+      client: fakeClient([receipt(1, "a.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+    })
+    expect(analyze).not.toHaveBeenCalled()
+    expect(result.analysis).toBeUndefined()
+  })
+
+  it("reads each new attachment with a fake LLM and totals the tokens", async () => {
+    const analyze = vi.fn(async (_u: User, file: File) => ({
+      ok: true as const,
+      data: { output: { name: file.filename }, tokensUsed: 100 },
+    }))
+    const result = await syncServer(makeServer({ autoAnalyze: true }), user, {
+      client: fakeClient([receipt(1, "a.pdf"), receipt(2, "b.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+    })
+    expect(analyze.mock.calls.map(([, f]) => f.id)).toEqual(["file-a.pdf", "file-b.pdf"])
+    expect(result).toMatchObject({
+      status: "connected",
+      processed: 2,
+      lastProcessedUid: 2,
+      analysis: { analyzed: 2, failed: 0, skipped: 0, tokensUsed: 200 },
+    })
+  })
+
+  it("keeps syncing when the AI fails, and leaves the file for a manual read", async () => {
+    const analyze = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, reason: "analysis_failed", error: "Bad key", rateLimited: false })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ ok: true, data: { output: {}, tokensUsed: 50 } })
+    const result = await syncServer(makeServer({ autoAnalyze: true }), user, {
+      client: fakeClient([receipt(1, "a.pdf"), receipt(2, "b.pdf"), receipt(3, "c.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+    })
+    expect(result).toMatchObject({
+      status: "connected",
+      processed: 3,
+      lastProcessedUid: 3,
+      analysis: { analyzed: 1, failed: 2, skipped: 0, tokensUsed: 50 },
+    })
+  })
+
+  it("stops reading after a rate limit and counts the rest as left for later", async () => {
+    const analyze = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, reason: "analysis_failed", error: "(HTTP 429)", rateLimited: true })
+    const result = await syncServer(makeServer({ autoAnalyze: true }), user, {
+      client: fakeClient([receipt(1, "a.pdf"), receipt(2, "b.pdf"), receipt(3, "c.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+    })
+    expect(analyze).toHaveBeenCalledTimes(1)
+    expect(result.analysis).toEqual({ analyzed: 0, failed: 1, skipped: 2, tokensUsed: 0 })
+    expect(result.lastProcessedUid).toBe(3)
   })
 })

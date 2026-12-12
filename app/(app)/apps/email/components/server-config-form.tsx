@@ -1,6 +1,7 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -48,6 +49,7 @@ export function ServerConfigForm({
     isActive: server?.isActive ?? true,
     allowedExtensions: server?.allowedExtensions || [".pdf", ".jpg", ".jpeg", ".png"],
     syncInterval: server?.syncInterval || 60,
+    autoAnalyze: server?.autoAnalyze ?? false,
     initialSince: server?.initialSince || "",
   })
 
@@ -165,6 +167,20 @@ export function ServerConfigForm({
           value={formData.initialSince}
           onChange={(e) => setFormData((prev) => ({ ...prev, initialSince: e.target.value }))}
         />
+      </div>
+
+      <div className="flex items-start space-x-2">
+        <Checkbox
+          id="autoAnalyze"
+          checked={formData.autoAnalyze}
+          onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, autoAnalyze: checked === true }))}
+        />
+        <Label htmlFor="autoAnalyze" className="leading-snug">
+          Read new attachments with AI as they arrive
+          <span className="block text-xs text-muted-foreground">
+            Uses one AI scan per attachment. Results wait in Unsorted for you to check.
+          </span>
+        </Label>
       </div>
 
       <div className="flex justify-between pt-4">
