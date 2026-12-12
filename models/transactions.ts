@@ -126,6 +126,18 @@ export const getTransactionById = cache(async (id: string, userId: string): Prom
   })
 })
 
+// Every transaction dated inside a window, oldest first. Used by the tax-year summary, which
+// passes a window slightly wider than the year and cuts it exactly by local date.
+export const getTransactionsIssuedBetween = async (
+  userId: string,
+  window: { gte: Date; lte: Date }
+): Promise<Transaction[]> => {
+  return await prisma.transaction.findMany({
+    where: { userId, issuedAt: { gte: window.gte, lte: window.lte } },
+    orderBy: { issuedAt: "asc" },
+  })
+}
+
 export const getTransactionsByFileId = cache(async (fileId: string, userId: string): Promise<Transaction[]> => {
   return await prisma.transaction.findMany({
     where: { files: { array_contains: [fileId] }, userId },
