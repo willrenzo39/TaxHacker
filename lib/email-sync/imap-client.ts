@@ -17,6 +17,20 @@ function buildImapConfig(config: ImapConnectConfig) {
   }
 }
 
+// Rough fallback for an HTML-only email that mailparser didn't turn into text.
+function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/[ \t]+/g, " ")
+}
+
 export const realImapClient: ImapClient = {
   async fetchMessages(config: ImapConnectConfig, criteria: ImapSearchCriteria[]): Promise<ImapMessage[]> {
     const connection = await imaps.connect(buildImapConfig(config))
@@ -38,6 +52,8 @@ export const realImapClient: ImapClient = {
           subject: parsed.subject ?? undefined,
           from: parsed.from?.text,
           date: parsed.date ?? undefined,
+          fromAddress: parsed.from?.value?.[0]?.address?.toLowerCase(),
+          text: parsed.text || (typeof parsed.html === "string" ? htmlToText(parsed.html) : undefined),
           // Skip parts without real Buffer content (inline/streamed parts) so a missing
           // `.content` can't throw on `.length` and crash the whole server's sync.
           attachments: (parsed.attachments || [])

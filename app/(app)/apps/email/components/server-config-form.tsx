@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { parseSenderList } from "@/lib/email-sync/filters"
 import { useState } from "react"
 import { EmailProvider, EmailServer } from "../page"
 import { EMAIL_PROVIDER_PRESETS } from "../presets"
@@ -53,6 +54,10 @@ export function ServerConfigForm({
     autoSave: server?.autoSave ?? false,
     initialSince: server?.initialSince || "",
   })
+  // Kept as typed and parsed on submit, so a trailing comma isn't eaten mid-typing
+  const [bodyReceiptSendersText, setBodyReceiptSendersText] = useState(
+    (server?.bodyReceiptSenders || []).join(", ")
+  )
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,6 +65,7 @@ export function ServerConfigForm({
     // Auto-generate name from username if not editing existing server
     const serverData = {
       ...formData,
+      bodyReceiptSenders: parseSenderList(bodyReceiptSendersText),
       name: server?.name || formData.username, // Use username as server name
     }
 
@@ -168,6 +174,20 @@ export function ServerConfigForm({
           value={formData.initialSince}
           onChange={(e) => setFormData((prev) => ({ ...prev, initialSince: e.target.value }))}
         />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="bodyReceiptSenders">Senders whose receipts are in the email body (comma-separated)</Label>
+        <Input
+          id="bodyReceiptSenders"
+          value={bodyReceiptSendersText}
+          onChange={(e) => setBodyReceiptSendersText(e.target.value)}
+          placeholder="receipts@example.com, example.com"
+        />
+        <p className="text-xs text-muted-foreground">
+          An email from one of these with no attachment is saved as a PDF of its text and imported like an
+          attachment. A domain covers its subdomains. Leave empty to import attachments only.
+        </p>
       </div>
 
       <div className="flex items-start space-x-2">

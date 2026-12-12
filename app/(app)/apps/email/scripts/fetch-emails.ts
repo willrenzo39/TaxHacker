@@ -11,6 +11,9 @@ async function main() {
   console.log(`✅ Email sync complete. Servers: ${results.length}, attachments: ${total}, errors: ${errored.length}`)
   for (const e of errored) console.error(`   ❌ ${e.serverId}: ${e.errorMessage}`)
   for (const r of results) {
+    if (r.fromBody) console.log(`   ✉️  ${r.serverId}: receipts taken from the email body ${r.fromBody}`)
+  }
+  for (const r of results) {
     if (!r.analysis) continue
     const a = r.analysis
     console.log(

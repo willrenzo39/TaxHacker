@@ -5,7 +5,8 @@ import { ingestUnsortedFile } from "@/lib/uploads"
 import { getDirectorySize, getUserUploadsDirectory } from "@/lib/files"
 import { updateUser } from "@/models/users"
 import { File, User } from "@/prisma/client"
-import { attachmentMatchesExtensions, buildSearchCriteria } from "./filters"
+import { renderEmailBodyPdf, bodyPdfFilename } from "./body-pdf"
+import { attachmentMatchesExtensions, buildSearchCriteria, senderIsListed } from "./filters"
 import { realImapClient } from "./imap-client"
 import { analyzeFile, AnalyzeFileOutcome } from "@/lib/analyze-file"
 import { autoSaveAnalyzedFile, AutoSaveOutcome } from "@/lib/auto-save"
@@ -19,6 +20,7 @@ type SyncDeps = {
   ) => Promise<File>
   analyze?: (user: User, file: File) => Promise<AnalyzeFileOutcome>
   save?: (user: User, file: File, output: Record<string, unknown>) => Promise<AutoSaveOutcome>
+  renderBody?: typeof renderEmailBodyPdf
 }
 
 export async function syncServer(server: EmailServer, user: User, deps: SyncDeps = {}): Promise<SyncResult> {
@@ -26,6 +28,7 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
   const ingest = deps.ingest ?? ingestUnsortedFile
   const analyze = deps.analyze ?? analyzeFile
   const save = deps.save ?? autoSaveAnalyzedFile
+  const renderBody = deps.renderBody ?? renderEmailBodyPdf
 
   let password: string
   try {
@@ -54,6 +57,7 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
     )
 
     let processed = 0
+    let fromBody = 0
     const ingested: File[] = []
     const watermark = server.lastProcessedUid ?? 0
     let maxUid = watermark
@@ -62,30 +66,53 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
       // Defend against the IMAP `UID n:*` quirk: `*` matches the highest existing UID,
       // so `(last+1):*` can re-return the watermark message when there is no newer mail.
       if (message.uid <= watermark) continue
+      const emailMetadata = {
+        emailServer: server.id,
+        messageId: message.messageId,
+        emailSubject: message.subject,
+        emailFrom: message.from,
+        emailDate: message.date?.toISOString(),
+      }
+      let fromAttachments = 0
       for (const attachment of message.attachments) {
         if (!attachmentMatchesExtensions(attachment.filename, server.allowedExtensions)) continue
         const file = await ingest(user, {
           buffer: attachment.content,
           filename: attachment.filename,
           mimetype: attachment.contentType,
-          metadata: {
-            source: "email",
-            emailServer: server.id,
-            messageId: message.messageId,
-            emailSubject: message.subject,
-            emailFrom: message.from,
-            emailDate: message.date?.toISOString(),
-          },
+          metadata: { source: "email", ...emailMetadata },
         })
         ingested.push(file)
         processed++
+        fromAttachments++
+      }
+      // A listed sender's receipt that sits in the body: only when the email gave no attachment.
+      const bodyText = message.text?.trim()
+      if (fromAttachments === 0 && bodyText && senderIsListed(message.fromAddress, server.bodyReceiptSenders)) {
+        const buffer = await renderBody({ subject: message.subject, from: message.from, date: message.date, text: bodyText })
+        const file = await ingest(user, {
+          buffer,
+          filename: bodyPdfFilename(message.subject),
+          mimetype: "application/pdf",
+          metadata: { source: "email-body", ...emailMetadata },
+        })
+        ingested.push(file)
+        processed++
+        fromBody++
       }
       if (message.uid > maxUid) maxUid = message.uid
     }
 
     const analysis = server.autoAnalyze ? await analyzeIngested(ingested, user, server, analyze, save) : undefined
 
-    return { serverId: server.id, processed, lastProcessedUid: maxUid, status: "connected", ...(analysis ? { analysis } : {}) }
+    return {
+      serverId: server.id,
+      processed,
+      ...(fromBody ? { fromBody } : {}),
+      lastProcessedUid: maxUid,
+      status: "connected",
+      ...(analysis ? { analysis } : {}),
+    }
   } catch (error) {
     return {
       serverId: server.id,

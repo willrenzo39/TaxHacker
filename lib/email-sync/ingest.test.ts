@@ -296,3 +296,83 @@ describe("syncServer with autoAnalyze", () => {
     })
   })
 })
+
+describe("syncServer with body receipts", () => {
+  const ingestAsFile = vi.fn(async (_u: User, input: { filename: string }) =>
+    ({ id: `file-${input.filename}`, filename: input.filename }) as unknown as File
+  )
+  const renderBody = vi.fn(async () => Buffer.from("%PDF-fake"))
+
+  beforeEach(() => {
+    ingestAsFile.mockClear()
+    renderBody.mockClear()
+  })
+
+  const bodyOnly = (uid: number, fromAddress: string): ImapMessage => ({
+    uid,
+    subject: "Your receipt",
+    from: `Shop <${fromAddress}>`,
+    fromAddress,
+    date: new Date("2026-11-03T00:00:00.000Z"),
+    text: "Total paid $12.34",
+    attachments: [],
+  })
+
+  it("imports an HTML-only receipt from a listed sender as a PDF", async () => {
+    const result = await syncServer(makeServer({ bodyReceiptSenders: ["linear.app"] }), user, {
+      client: fakeClient([bodyOnly(5, "billing@linear.app")]),
+      ingest: ingestAsFile,
+      renderBody,
+    })
+    expect(renderBody).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: "Your receipt", text: "Total paid $12.34" })
+    )
+    expect(ingestAsFile).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({
+        filename: "your-receipt.pdf",
+        mimetype: "application/pdf",
+        buffer: Buffer.from("%PDF-fake"),
+        metadata: expect.objectContaining({ source: "email-body" }),
+      })
+    )
+    expect(result).toMatchObject({ processed: 1, fromBody: 1, lastProcessedUid: 5 })
+  })
+
+  it("ignores a body-only email from a sender who isn't listed", async () => {
+    const result = await syncServer(makeServer({ bodyReceiptSenders: ["linear.app"] }), user, {
+      client: fakeClient([bodyOnly(6, "news@example.com")]),
+      ingest: ingestAsFile,
+      renderBody,
+    })
+    expect(renderBody).not.toHaveBeenCalled()
+    expect(ingestAsFile).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ processed: 0, lastProcessedUid: 6 })
+    expect(result.fromBody).toBeUndefined()
+  })
+
+  it("skips the body when the same email had a receipt attachment", async () => {
+    const message = {
+      ...bodyOnly(7, "billing@linear.app"),
+      attachments: [{ filename: "receipt.pdf", contentType: "application/pdf", content: Buffer.from("r"), size: 1 }],
+    }
+    const result = await syncServer(makeServer({ bodyReceiptSenders: ["linear.app"] }), user, {
+      client: fakeClient([message]),
+      ingest: ingestAsFile,
+      renderBody,
+    })
+    expect(renderBody).not.toHaveBeenCalled()
+    expect(ingestAsFile).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ processed: 1 })
+  })
+
+  it("does nothing with bodies when no senders are listed", async () => {
+    await syncServer(makeServer(), user, {
+      client: fakeClient([bodyOnly(8, "billing@linear.app")]),
+      ingest: ingestAsFile,
+      renderBody,
+    })
+    expect(renderBody).not.toHaveBeenCalled()
+  })
+})
+
