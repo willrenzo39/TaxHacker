@@ -50,6 +50,7 @@ export function ServerConfigForm({
     allowedExtensions: server?.allowedExtensions || [".pdf", ".jpg", ".jpeg", ".png"],
     syncInterval: server?.syncInterval || 60,
     autoAnalyze: server?.autoAnalyze ?? false,
+    autoSave: server?.autoSave ?? false,
     initialSince: server?.initialSince || "",
   })
 
@@ -173,12 +174,31 @@ export function ServerConfigForm({
         <Checkbox
           id="autoAnalyze"
           checked={formData.autoAnalyze}
-          onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, autoAnalyze: checked === true }))}
+          onCheckedChange={(checked) =>
+            setFormData((prev) => ({ ...prev, autoAnalyze: checked === true, autoSave: checked === true && prev.autoSave }))
+          }
         />
         <Label htmlFor="autoAnalyze" className="leading-snug">
           Read new attachments with AI as they arrive
           <span className="block text-xs text-muted-foreground">
             Uses one AI scan per attachment. Results wait in Unsorted for you to check.
+          </span>
+        </Label>
+      </div>
+
+      <div className="flex items-start space-x-2">
+        <Checkbox
+          id="autoSave"
+          checked={formData.autoSave}
+          disabled={!formData.autoAnalyze}
+          onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, autoSave: checked === true }))}
+        />
+        <Label htmlFor="autoSave" className="leading-snug">
+          Save complete receipts as expenses
+          <span className="block text-xs text-muted-foreground">
+            Saves only when the AI read a total, a date and a merchant and no matching expense exists. Foreign
+            currency is converted at the receipt date&apos;s rate. Everything else waits in Unsorted. Saved ones are
+            noted &quot;Auto-saved from email&quot; so you can check them.
           </span>
         </Label>
       </div>

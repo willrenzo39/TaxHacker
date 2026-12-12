@@ -8,6 +8,7 @@ import { File, User } from "@/prisma/client"
 import { attachmentMatchesExtensions, buildSearchCriteria } from "./filters"
 import { realImapClient } from "./imap-client"
 import { analyzeFile, AnalyzeFileOutcome } from "@/lib/analyze-file"
+import { autoSaveAnalyzedFile, AutoSaveOutcome } from "@/lib/auto-save"
 import { AnalysisSummary, EmailServer, ImapClient, SyncResult } from "./types"
 
 type SyncDeps = {
@@ -17,12 +18,14 @@ type SyncDeps = {
     input: { buffer: Buffer; filename: string; mimetype: string; metadata?: Record<string, unknown> }
   ) => Promise<File>
   analyze?: (user: User, file: File) => Promise<AnalyzeFileOutcome>
+  save?: (user: User, file: File, output: Record<string, unknown>) => Promise<AutoSaveOutcome>
 }
 
 export async function syncServer(server: EmailServer, user: User, deps: SyncDeps = {}): Promise<SyncResult> {
   const client = deps.client ?? realImapClient
   const ingest = deps.ingest ?? ingestUnsortedFile
   const analyze = deps.analyze ?? analyzeFile
+  const save = deps.save ?? autoSaveAnalyzedFile
 
   let password: string
   try {
@@ -80,7 +83,7 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
       if (message.uid > maxUid) maxUid = message.uid
     }
 
-    const analysis = server.autoAnalyze ? await analyzeIngested(ingested, user, server, analyze) : undefined
+    const analysis = server.autoAnalyze ? await analyzeIngested(ingested, user, server, analyze, save) : undefined
 
     return { serverId: server.id, processed, lastProcessedUid: maxUid, status: "connected", ...(analysis ? { analysis } : {}) }
   } catch (error) {
@@ -96,18 +99,22 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
 
 // Read newly ingested files with the AI. A failure leaves the file in Unsorted for a manual
 // Analyze, and never fails the sync. Stops early on a rate limit or an empty scan balance.
+// With autoSave on, a complete, new read is saved as an expense; anything else stays in Unsorted.
 async function analyzeIngested(
   files: File[],
   user: User,
   server: EmailServer,
-  analyze: (user: User, file: File) => Promise<AnalyzeFileOutcome>
+  analyze: (user: User, file: File) => Promise<AnalyzeFileOutcome>,
+  save: (user: User, file: File, output: Record<string, unknown>) => Promise<AutoSaveOutcome>
 ): Promise<AnalysisSummary> {
-  const summary: AnalysisSummary = { analyzed: 0, failed: 0, skipped: 0, tokensUsed: 0 }
+  const summary: AnalysisSummary = { analyzed: 0, failed: 0, skipped: 0, tokensUsed: 0, saved: 0, kept: 0 }
+  // analyzeFile charges the database balance, not this object, so track it locally between files.
+  let current = user
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     let outcome: AnalyzeFileOutcome
     try {
-      outcome = await analyze(user, file)
+      outcome = await analyze(current, file)
     } catch (error) {
       outcome = {
         ok: false,
@@ -119,7 +126,9 @@ async function analyzeIngested(
     if (outcome.ok) {
       summary.analyzed++
       summary.tokensUsed += outcome.data.tokensUsed
+      if (outcome.data.tokensUsed > 0) current = { ...current, aiBalance: current.aiBalance - 1 }
       console.log(`[email-sync] ${server.id}: read ${file.filename} (${outcome.data.tokensUsed} tokens)`)
+      if (server.autoSave) await saveRead(file, outcome.data.output)
       continue
     }
     summary.failed++
@@ -131,6 +140,23 @@ async function analyzeIngested(
     }
   }
   return summary
+
+  async function saveRead(file: File, output: Record<string, unknown>) {
+    try {
+      const saved = await save(current, file, output)
+      if (saved.saved) {
+        summary.saved++
+        console.log(`[email-sync] ${server.id}: saved ${file.filename} as an expense`)
+      } else {
+        summary.kept++
+        const detail = saved.detail ? ` (${saved.detail})` : ""
+        console.log(`[email-sync] ${server.id}: left ${file.filename} in Unsorted: ${saved.kept}${detail}`)
+      }
+    } catch (error) {
+      summary.kept++
+      console.error(`[email-sync] ${server.id}: could not save ${file.filename}: ${error instanceof Error ? error.message : error}`)
+    }
+  }
 }
 
 async function applyResult(userId: string, result: SyncResult) {
