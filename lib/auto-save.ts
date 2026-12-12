@@ -1,4 +1,5 @@
 import { transactionFormSchema } from "@/forms/transactions"
+import { prisma } from "@/lib/db"
 import { ExchangeRate, getExchangeRate } from "@/lib/currency/rates"
 import { moveUnsortedFileToTransaction } from "@/lib/transaction-files"
 import { getSettings } from "@/models/settings"
@@ -29,6 +30,20 @@ export type AutoSaveDeps = {
   create: typeof createTransaction
   moveFile: typeof moveUnsortedFileToTransaction
   now: () => Date
+  /** Runs fn while holding a per-user lock, so two overlapping syncs can't both pass the duplicate check. */
+  withUserLock: <T>(userId: string, fn: () => Promise<T>) => Promise<T>
+}
+
+// A transaction-scoped Postgres advisory lock keyed on the user. A second sync waits here until
+// the first one's expense is committed, so its duplicate check then finds it.
+async function withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auto-save:${userId}`}))`
+      return fn()
+    },
+    { maxWait: 30_000, timeout: 60_000 }
+  )
 }
 
 const defaultDeps: AutoSaveDeps = {
@@ -38,6 +53,7 @@ const defaultDeps: AutoSaveDeps = {
   create: createTransaction,
   moveFile: moveUnsortedFileToTransaction,
   now: () => new Date(),
+  withUserLock,
 }
 
 function asFormValue(value: unknown): string | undefined {
@@ -92,8 +108,6 @@ export async function autoSaveAnalyzedFile(
   const currency = String(data.currencyCode || defaultCurrency).toUpperCase()
   data.currencyCode = currency
 
-  if (await deps.findDuplicate(user.id, data)) return { saved: false, kept: "duplicate" }
-
   const today = deps.now().toISOString().slice(0, 10)
   let marker = `${AUTO_SAVE_MARKER} on ${today}.`
 
@@ -110,7 +124,10 @@ export async function autoSaveAnalyzedFile(
 
   data.note = data.note ? `${data.note}\n${marker}` : marker
 
-  const transaction = await deps.create(user.id, data)
-  await deps.moveFile(user, file, transaction)
-  return { saved: true, transaction }
+  return deps.withUserLock(user.id, async (): Promise<AutoSaveOutcome> => {
+    if (await deps.findDuplicate(user.id, data)) return { saved: false, kept: "duplicate" }
+    const transaction = await deps.create(user.id, data)
+    await deps.moveFile(user, file, transaction)
+    return { saved: true, transaction }
+  })
 }
