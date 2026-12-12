@@ -39,6 +39,14 @@ Rules:
 - Ticket 4 runs only for listed senders, and skips the body when the same email had a receipt attachment.
 - Store the exchange rate and its source on each expense.
 
+## Security status (checked 12 Dec 2026)
+
+Upstream issues #147 (default secret), #148 (IMAP SSRF), #186 (invoice PDF SSRF and local file read) and #187 (LLM provider test SSRF) are all still open.
+
+- #147 is fixed here by ticket 0: no fallback secret, and the containers refuse to start without a real one.
+- #148, #186 and #187 need someone who can reach the app. This copy binds 127.0.0.1 only, so they stay open but out of reach. Open upstream PRs touch them (#170 IMAP validation, #201 invoice logo source, #209 invoice actions); not merged here yet.
+- Never run this copy with `docker-compose.yml` or behind a tunnel or reverse proxy.
+
 ## Open
 
 - AI cost per receipt unknown until ticket 2 logs tokens.

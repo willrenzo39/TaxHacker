@@ -1,8 +1,7 @@
 name: Deploy production
 
+# Switched off in this fork: it deploys upstream's hosted service, not a local copy.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +18,7 @@ defaults:
 jobs:
   build:
     name: Build image
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'vas3k/TaxHacker' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/build.yml
     permissions:
       contents: read
@@ -27,7 +26,7 @@ jobs:
 
   deploy:
     name: Deploy
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'vas3k/TaxHacker' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: build

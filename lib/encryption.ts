@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "crypto"
+import { requireAuthSecret } from "./secret"
 
 const PREFIX = "v1"
 const ALGO = "aes-256-gcm"
@@ -6,10 +7,8 @@ const ALGO = "aes-256-gcm"
 let cachedKey: { secret: string; key: Buffer } | undefined
 
 function getKey(): Buffer {
-  const secret = process.env.BETTER_AUTH_SECRET || "insecure-self-hosted-secret"
-  if (!secret) {
-    throw new Error("BETTER_AUTH_SECRET is required to encrypt/decrypt email credentials")
-  }
+  // No fallback: a shared default secret would let anyone decrypt stored IMAP passwords.
+  const secret = requireAuthSecret()
   // scrypt is intentionally slow; memoize per secret so a batch sync derives the key once.
   if (cachedKey?.secret !== secret) {
     cachedKey = { secret, key: scryptSync(secret, "taxhacker-email-credentials", 32) }
