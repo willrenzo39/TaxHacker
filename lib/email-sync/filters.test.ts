@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { attachmentMatchesExtensions, buildSearchCriteria, senderIsListed } from "./filters"
+import { attachmentMatchesExtensions, buildSearchCriteria, senderIsListed, parseSenderList } from "./filters"
 
 describe("attachmentMatchesExtensions", () => {
   const exts = [".pdf", ".JPG", "png"]
@@ -45,5 +45,12 @@ describe("senderIsListed", () => {
     expect(senderIsListed("receipts@stripe.com", undefined)).toBe(false)
     expect(senderIsListed(undefined, list)).toBe(false)
     expect(senderIsListed("not-an-address", list)).toBe(false)
+  })
+})
+
+describe("parseSenderList", () => {
+  it("splits on commas, trims, and drops empty entries", () => {
+    expect(parseSenderList("billing@linear.app, vercel.com,")).toEqual(["billing@linear.app", "vercel.com"])
+    expect(parseSenderList(" , ")).toEqual([])
   })
 })

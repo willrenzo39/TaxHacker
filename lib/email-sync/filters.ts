@@ -9,6 +9,15 @@ export function attachmentMatchesExtensions(filename: string, allowedExtensions:
   })
 }
 
+// Turns the form's comma-separated text into a clean list. Run on submit, not on each keystroke,
+// so a trailing comma survives while the next sender is being typed.
+export function parseSenderList(text: string): string[] {
+  return text
+    .split(",")
+    .map((sender) => sender.trim())
+    .filter(Boolean)
+}
+
 // True when the sender is on the list. An entry is a full address ("billing@linear.app") or a
 // domain ("linear.app" or "@linear.app"); a domain also covers its subdomains.
 export function senderIsListed(fromAddress: string | undefined, senders: string[] | undefined): boolean {

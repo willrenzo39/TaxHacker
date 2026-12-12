@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db"
 import { ExchangeRate, getExchangeRate } from "@/lib/currency/rates"
 import { moveUnsortedFileToTransaction } from "@/lib/transaction-files"
 import { getSettings } from "@/models/settings"
-import { createTransaction, findDuplicateTransaction, TransactionData } from "@/models/transactions"
+import { createTransaction, findDuplicateTransaction, TransactionData, TransactionDb } from "@/models/transactions"
 import { File, Transaction, User } from "@/prisma/client"
 
 // Saves a file the AI has just read as an expense, with no browser.
@@ -30,17 +30,22 @@ export type AutoSaveDeps = {
   create: typeof createTransaction
   moveFile: typeof moveUnsortedFileToTransaction
   now: () => Date
-  /** Runs fn while holding a per-user lock, so two overlapping syncs can't both pass the duplicate check. */
-  withUserLock: <T>(userId: string, fn: () => Promise<T>) => Promise<T>
+  /**
+   * Runs fn while holding a per-user lock, so two overlapping syncs can't both pass the duplicate check.
+   * fn gets the database client to use while the lock is held, and must use only that one.
+   */
+  withUserLock: <T>(userId: string, fn: (db: TransactionDb) => Promise<T>) => Promise<T>
 }
 
 // A transaction-scoped Postgres advisory lock keyed on the user. A second sync waits here until
 // the first one's expense is committed, so its duplicate check then finds it.
-async function withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+// The pool has one connection and this transaction holds it, so every query inside must go
+// through tx, never the global client.
+async function withUserLock<T>(userId: string, fn: (db: TransactionDb) => Promise<T>): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auto-save:${userId}`}))`
-      return fn()
+      return fn(tx)
     },
     { maxWait: 30_000, timeout: 60_000 }
   )
@@ -124,10 +129,14 @@ export async function autoSaveAnalyzedFile(
 
   data.note = data.note ? `${data.note}\n${marker}` : marker
 
-  return deps.withUserLock(user.id, async (): Promise<AutoSaveOutcome> => {
-    if (await deps.findDuplicate(user.id, data)) return { saved: false, kept: "duplicate" }
-    const transaction = await deps.create(user.id, data)
-    await deps.moveFile(user, file, transaction)
-    return { saved: true, transaction }
+  // Only the duplicate check and the insert need the lock. The file is moved after the
+  // expense is committed, on the normal client, once the lock's connection is free again.
+  const transaction = await deps.withUserLock(user.id, async (db): Promise<Transaction | null> => {
+    if (await deps.findDuplicate(user.id, data, db)) return null
+    return deps.create(user.id, data, db)
   })
+  if (!transaction) return { saved: false, kept: "duplicate" }
+
+  await deps.moveFile(user, file, transaction)
+  return { saved: true, transaction }
 }

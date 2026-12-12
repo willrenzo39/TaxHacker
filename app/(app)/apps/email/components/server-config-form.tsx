@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { parseSenderList } from "@/lib/email-sync/filters"
 import { useState } from "react"
 import { EmailProvider, EmailServer } from "../page"
 import { EMAIL_PROVIDER_PRESETS } from "../presets"
@@ -51,9 +52,12 @@ export function ServerConfigForm({
     syncInterval: server?.syncInterval || 60,
     autoAnalyze: server?.autoAnalyze ?? false,
     autoSave: server?.autoSave ?? false,
-    bodyReceiptSenders: server?.bodyReceiptSenders || [],
     initialSince: server?.initialSince || "",
   })
+  // Kept as typed and parsed on submit, so a trailing comma isn't eaten mid-typing
+  const [bodyReceiptSendersText, setBodyReceiptSendersText] = useState(
+    (server?.bodyReceiptSenders || []).join(", ")
+  )
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -61,6 +65,7 @@ export function ServerConfigForm({
     // Auto-generate name from username if not editing existing server
     const serverData = {
       ...formData,
+      bodyReceiptSenders: parseSenderList(bodyReceiptSendersText),
       name: server?.name || formData.username, // Use username as server name
     }
 
@@ -175,16 +180,8 @@ export function ServerConfigForm({
         <Label htmlFor="bodyReceiptSenders">Senders whose receipts are in the email body (comma-separated)</Label>
         <Input
           id="bodyReceiptSenders"
-          value={formData.bodyReceiptSenders.join(", ")}
-          onChange={(e) =>
-            setFormData((prev) => ({
-              ...prev,
-              bodyReceiptSenders: e.target.value
-                .split(",")
-                .map((sender) => sender.trim())
-                .filter(Boolean),
-            }))
-          }
+          value={bodyReceiptSendersText}
+          onChange={(e) => setBodyReceiptSendersText(e.target.value)}
           placeholder="receipts@example.com, example.com"
         />
         <p className="text-xs text-muted-foreground">

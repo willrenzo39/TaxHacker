@@ -133,12 +133,16 @@ export const getTransactionsByFileId = cache(async (fileId: string, userId: stri
 })
 
 // --- 1. New Dedicated Deduplication Function ---
-export const findDuplicateTransaction = async (userId: string, data: TransactionData) => {
-  const { standard } = await splitTransactionDataExtraFields(data, userId)
+// db is the global client, or a transaction's own client when the caller holds one
+// (with a pool of one connection, a query on the global client inside a transaction would wait forever).
+export type TransactionDb = Prisma.TransactionClient
+
+export const findDuplicateTransaction = async (userId: string, data: TransactionData, db: TransactionDb = prisma) => {
+  const { standard } = await splitTransactionDataExtraFields(data, userId, db)
   const currencyCode = standard.currencyCode || "USD"
 
   if (standard.total && standard.merchant && standard.issuedAt) {
-    const existingTransaction = await prisma.transaction.findFirst({
+    const existingTransaction = await db.transaction.findFirst({
       where: {
         userId: userId,
         total: standard.total,
@@ -154,10 +158,14 @@ export const findDuplicateTransaction = async (userId: string, data: Transaction
   return null
 }
 
-export const createTransaction = async (userId: string, data: TransactionData): Promise<Transaction> => {
-  const { standard, extra } = await splitTransactionDataExtraFields(data, userId)
+export const createTransaction = async (
+  userId: string,
+  data: TransactionData,
+  db: TransactionDb = prisma
+): Promise<Transaction> => {
+  const { standard, extra } = await splitTransactionDataExtraFields(data, userId, db)
 
-  const newTransaction = await prisma.transaction.create({
+  const newTransaction = await db.transaction.create({
     data: {
       ...standard,
       extra: extra,
@@ -215,9 +223,13 @@ export const bulkDeleteTransactions = async (ids: string[], userId: string) => {
 
 const splitTransactionDataExtraFields = async (
   data: TransactionData,
-  userId: string
+  userId: string,
+  db: TransactionDb = prisma
 ): Promise<{ standard: TransactionData; extra: Prisma.InputJsonValue }> => {
-  const fields = await getFields(userId)
+  const fields =
+    db === prisma
+      ? await getFields(userId)
+      : await db.field.findMany({ where: { userId }, orderBy: { createdAt: "asc" } })
   const fieldMap = fields.reduce(
     (acc, field) => {
       acc[field.code] = field

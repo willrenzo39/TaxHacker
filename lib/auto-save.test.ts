@@ -10,10 +10,13 @@ vi.mock("@/lib/currency/rates", () => ({ getExchangeRate: vi.fn() }))
 const { autoSaveAnalyzedFile, AUTO_SAVE_MARKER } = await import("./auto-save")
 import { File, Transaction, User } from "@/prisma/client"
 import type { AutoSaveDeps } from "./auto-save"
-import type { TransactionData } from "@/models/transactions"
+import type { TransactionData, TransactionDb } from "@/models/transactions"
 
 const user = { id: "user-1" } as unknown as User
 const file = { id: "file-1", filename: "receipt.pdf" } as unknown as File
+
+// Stands in for the database client the lock hands to its callback
+const lockedDb = { locked: true } as unknown as TransactionDb
 
 const settings = {
   default_currency: "AUD",
@@ -38,7 +41,9 @@ function fakeDeps(overrides: Partial<AutoSaveDeps> = {}) {
     }) as unknown as AutoSaveDeps["create"],
     moveFile: vi.fn(async () => undefined),
     now: () => new Date("2026-12-12T02:00:00.000Z"),
-    withUserLock: vi.fn(async (_userId: string, fn: () => Promise<unknown>) => fn()) as unknown as AutoSaveDeps["withUserLock"],
+    withUserLock: vi.fn(async (_userId: string, fn: (db: TransactionDb) => Promise<unknown>) =>
+      fn(lockedDb)
+    ) as unknown as AutoSaveDeps["withUserLock"],
     ...overrides,
   }
   return { deps, created }
@@ -121,7 +126,8 @@ describe("autoSaveAnalyzedFile", () => {
     expect(outcome).toEqual({ saved: false, kept: "duplicate" })
     expect(deps.findDuplicate).toHaveBeenCalledWith(
       "user-1",
-      expect.objectContaining({ total: 1234, merchant: "Linear Orbit, Inc.", currencyCode: "USD" })
+      expect.objectContaining({ total: 1234, merchant: "Linear Orbit, Inc.", currencyCode: "USD" }),
+      lockedDb
     )
     expect(deps.create).not.toHaveBeenCalled()
   })
@@ -152,8 +158,8 @@ describe("autoSaveAnalyzedFile", () => {
     // one's duplicate check sees the expense the first one saved.
     const saved: TransactionData[] = []
     let queue = Promise.resolve()
-    const lock = vi.fn(<T,>(_userId: string, fn: () => Promise<T>) => {
-      const run = queue.then(fn)
+    const lock = vi.fn(<T,>(_userId: string, fn: (db: TransactionDb) => Promise<T>) => {
+      const run = queue.then(() => fn(lockedDb))
       queue = run.then(() => undefined, () => undefined)
       return run
     })
@@ -174,5 +180,33 @@ describe("autoSaveAnalyzedFile", () => {
     expect(first.saved).toBe(true)
     expect(second).toEqual({ saved: false, kept: "duplicate" })
     expect(saved).toHaveLength(1)
+  })
+
+  it("queries only through the lock's own client, and moves the file after the lock is let go", async () => {
+    // The pool has one connection and the lock's transaction holds it, so a query on any
+    // other client while the lock is held would wait forever.
+    const events: string[] = []
+    const { deps } = fakeDeps({
+      withUserLock: vi.fn(async (_userId: string, fn: (db: TransactionDb) => Promise<unknown>) => {
+        events.push("lock")
+        const result = await fn(lockedDb)
+        events.push("unlock")
+        return result
+      }) as unknown as AutoSaveDeps["withUserLock"],
+      findDuplicate: vi.fn(async (_u: string, _d: TransactionData, db?: TransactionDb) => {
+        events.push(db === lockedDb ? "find:locked" : "find:other")
+        return null
+      }) as unknown as AutoSaveDeps["findDuplicate"],
+      create: vi.fn(async (_u: string, _d: TransactionData, db?: TransactionDb) => {
+        events.push(db === lockedDb ? "create:locked" : "create:other")
+        return { id: "txn-1" } as unknown as Transaction
+      }) as unknown as AutoSaveDeps["create"],
+      moveFile: vi.fn(async () => {
+        events.push("move")
+      }),
+    })
+    const outcome = await autoSaveAnalyzedFile(user, file, usdReceipt, deps)
+    expect(outcome.saved).toBe(true)
+    expect(events).toEqual(["lock", "find:locked", "create:locked", "unlock", "move"])
   })
 })

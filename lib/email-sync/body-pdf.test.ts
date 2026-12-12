@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bodyPdfFilename, cleanBodyText, renderEmailBodyPdf } from "./body-pdf"
+import { bodyPdfFilename, cleanBodyText, keepDrawableText, renderEmailBodyPdf } from "./body-pdf"
 
 describe("renderEmailBodyPdf", () => {
   it("turns an email body into a PDF", async () => {
@@ -25,5 +25,17 @@ describe("bodyPdfFilename", () => {
     expect(bodyPdfFilename("Your receipt from Linear #1234")).toBe("your-receipt-from-linear-1234.pdf")
     expect(bodyPdfFilename("")).toBe("email-receipt.pdf")
     expect(bodyPdfFilename(undefined)).toBe("email-receipt.pdf")
+  })
+})
+
+describe("keepDrawableText", () => {
+  it("keeps Latin, Greek, Cyrillic and currency signs with Inter, and swaps other scripts for ?", () => {
+    expect(keepDrawableText("café €12 — Привет Ελλάδα ₹100 ¥5", "Inter")).toBe("café €12 — Привет Ελλάδα ₹100 ¥5")
+    expect(keepDrawableText("日本語 한국어 العربية", "Inter")).toBe("??? ??? ???????")
+  })
+
+  it("keeps only Western European characters with Helvetica", () => {
+    expect(keepDrawableText("café €12 — “ok”", "Helvetica")).toBe("café €12 — “ok”")
+    expect(keepDrawableText("Привет ₹", "Helvetica")).toBe("?????? ?")
   })
 })

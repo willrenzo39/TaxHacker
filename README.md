@@ -120,6 +120,9 @@ TaxHacker can be easily self-hosted on your own infrastructure for complete cont
 ```bash
 curl -O https://raw.githubusercontent.com/vas3k/TaxHacker/main/docker-compose.yml
 
+# Required: the app refuses to start without a secret of at least 32 characters
+echo "BETTER_AUTH_SECRET=$(openssl rand -base64 48)" >> .env
+
 docker compose up
 ```
 
@@ -165,7 +168,7 @@ Configure TaxHacker for your specific needs with these environment variables:
 | `BASE_URL` | No | Base URL for the application | `http://localhost:7331` |
 | `SELF_HOSTED_MODE` | No | Set to "true" for self-hosting: enables auto-login, custom API keys, and additional features | `true` |
 | `DISABLE_SIGNUP` | No | Disable new user registration on your instance | `false` |
-| `BETTER_AUTH_SECRET` | Recommended | Secret key for authentication and email credential encryption (minimum 16 characters). In self-hosted Docker, TaxHacker auto-generates and persists one in `./data/.better_auth_secret` if unset. | `your-secure-random-key` |
+| `BETTER_AUTH_SECRET` | Yes | Secret key for authentication and email credential encryption. At least 32 characters; the app refuses to start without one. Generate it with `openssl rand -base64 48`. | `your-secure-random-key` |
 | `POSTGRES_PASSWORD` | Yes (`docker-compose.build.yml`) | Password for the bundled Postgres when building locally — used in both `POSTGRES_PASSWORD` and `DATABASE_URL` | output of `openssl rand -hex 24` |
 | `POSTGRES_USER` | No (`docker-compose.build.yml`) | Database user (defaults to `postgres`) | `postgres` |
 | `POSTGRES_DB` | No (`docker-compose.build.yml`) | Database name (defaults to `taxhacker`) | `taxhacker` |
