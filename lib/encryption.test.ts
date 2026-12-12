@@ -5,6 +5,18 @@ beforeAll(() => {
   process.env.BETTER_AUTH_SECRET = "test-secret-key-for-encryption-unit-tests"
 })
 
+describe("encryption without a secret", () => {
+  it("refuses to encrypt when BETTER_AUTH_SECRET is missing", () => {
+    const saved = process.env.BETTER_AUTH_SECRET
+    delete process.env.BETTER_AUTH_SECRET
+    try {
+      expect(() => encryptSecret("app-password")).toThrow(/BETTER_AUTH_SECRET is not set/)
+    } finally {
+      process.env.BETTER_AUTH_SECRET = saved
+    }
+  })
+})
+
 describe("encryption", () => {
   it("round-trips a secret", () => {
     const plain = "app-password-1234"

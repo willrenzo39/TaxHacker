@@ -6,8 +6,6 @@ on:
       image:
         description: Published image pinned to its immutable digest
         value: ${{ jobs.build.outputs.image }}
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +25,8 @@ jobs:
   build:
     name: Build image
     needs: ci
+    # Switched off in this fork: images are built locally with docker-compose.build.yml.
+    if: github.repository == 'vas3k/TaxHacker'
     outputs:
       image: ghcr.io/${{ github.repository_owner }}/taxhacker@${{ steps.publish.outputs.digest }}
     runs-on: ubuntu-latest
