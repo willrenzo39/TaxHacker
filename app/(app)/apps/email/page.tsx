@@ -22,6 +22,7 @@ export type EmailServer = {
   allowedExtensions: string[]
   syncInterval: number // minutes
   autoAnalyze?: boolean // read new attachments with the AI on arrival
+  autoSave?: boolean // save complete, new receipts as expenses after the AI read
   addedAt: string
   initialSince?: string // ISO date; bounds the first sync ("" / unset = entire mailbox)
   lastProcessedUid?: number

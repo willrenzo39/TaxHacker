@@ -13,6 +13,7 @@ vi.mock("@/lib/files", () => ({ getDirectorySize: vi.fn(), getUserUploadsDirecto
 vi.mock("@/models/users", () => ({ updateUser: vi.fn() }))
 vi.mock("@/lib/email-sync/imap-client", () => ({ realImapClient: { fetchMessages: vi.fn() } }))
 vi.mock("@/lib/analyze-file", () => ({ analyzeFile: vi.fn() }))
+vi.mock("@/lib/auto-save", () => ({ autoSaveAnalyzedFile: vi.fn() }))
 
 const { syncServer, runEmailSync } = await import("./ingest")
 import { prisma } from "@/lib/db"
@@ -234,7 +235,7 @@ describe("syncServer with autoAnalyze", () => {
       analyze,
     })
     expect(analyze).toHaveBeenCalledTimes(1)
-    expect(result.analysis).toEqual({ analyzed: 0, failed: 1, skipped: 2, tokensUsed: 0 })
+    expect(result.analysis).toEqual({ analyzed: 0, failed: 1, skipped: 2, tokensUsed: 0, saved: 0, kept: 0 })
     expect(result.lastProcessedUid).toBe(3)
   })
 
@@ -250,5 +251,48 @@ describe("syncServer with autoAnalyze", () => {
       analyze,
     })
     expect(balances).toEqual([2, 1, 0])
+  })
+  it("does not save anything when only the AI read is switched on", async () => {
+    const analyze = vi.fn(async () => ({ ok: true as const, data: { output: { total: "10" }, tokensUsed: 10 } }))
+    const save = vi.fn()
+    const result = await syncServer(makeServer({ autoAnalyze: true }), user, {
+      client: fakeClient([receipt(1, "a.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+      save,
+    })
+    expect(save).not.toHaveBeenCalled()
+    expect(result.analysis).toMatchObject({ analyzed: 1, saved: 0, kept: 0 })
+  })
+
+  it("saves complete reads and counts the ones left in Unsorted", async () => {
+    const analyze = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, data: { output: { total: "10" }, tokensUsed: 10 } })
+      .mockResolvedValueOnce({ ok: false, reason: "analysis_failed", error: "Bad read", rateLimited: false })
+      .mockResolvedValueOnce({ ok: true, data: { output: { total: "20" }, tokensUsed: 10 } })
+      .mockResolvedValueOnce({ ok: true, data: { output: { total: "30" }, tokensUsed: 10 } })
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce({ saved: true, transaction: { id: "t1" } })
+      .mockResolvedValueOnce({ saved: false, kept: "duplicate" })
+      .mockRejectedValueOnce(new Error("disk full"))
+    const result = await syncServer(makeServer({ autoAnalyze: true, autoSave: true }), user, {
+      client: fakeClient([receipt(1, "a.pdf"), receipt(2, "b.pdf"), receipt(3, "c.pdf"), receipt(4, "d.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+      save,
+    })
+    // Only the three good reads are offered for saving, with what the AI read
+    expect(save.mock.calls.map(([, f, output]) => [f.id, output])).toEqual([
+      ["file-a.pdf", { total: "10" }],
+      ["file-c.pdf", { total: "20" }],
+      ["file-d.pdf", { total: "30" }],
+    ])
+    expect(result).toMatchObject({
+      status: "connected",
+      lastProcessedUid: 4,
+      analysis: { analyzed: 3, failed: 1, saved: 1, kept: 2 },
+    })
   })
 })

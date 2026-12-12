@@ -3,24 +3,14 @@
 import { transactionFormSchema } from "@/forms/transactions"
 import { ActionState } from "@/lib/actions"
 import { getCurrentUser } from "@/lib/auth"
-import {
-  getDirectorySize,
-  getTransactionFileUploadPath,
-  getUserUploadsDirectory,
-  safePathJoin,
-  unsortedFilePath,
-} from "@/lib/files"
-import { createFile, deleteFile, getFileById, updateFile } from "@/models/files"
-import {
-  createTransaction,
-  TransactionData,
-  updateTransactionFiles,
-  findDuplicateTransaction,
-} from "@/models/transactions"
+import { getDirectorySize, getUserUploadsDirectory, safePathJoin, unsortedFilePath } from "@/lib/files"
+import { moveUnsortedFileToTransaction } from "@/lib/transaction-files"
+import { createFile, deleteFile, getFileById } from "@/models/files"
+import { createTransaction, TransactionData, findDuplicateTransaction } from "@/models/transactions"
 import { updateUser } from "@/models/users"
 import { Transaction } from "@/prisma/client"
 import { randomUUID } from "crypto"
-import { mkdir, readFile, rename, writeFile } from "fs/promises"
+import { mkdir, readFile, writeFile } from "fs/promises"
 import { revalidatePath } from "next/cache"
 import path from "path"
 
@@ -63,24 +53,7 @@ export async function saveFileAsTransactionAction(
 
     const transaction = await createTransaction(user.id, validatedForm.data)
 
-    // Move file to processed location
-    const userUploadsDirectory = getUserUploadsDirectory(user)
-    const originalFileName = path.basename(file.path)
-    const newRelativeFilePath = getTransactionFileUploadPath(file.id, originalFileName, transaction)
-
-    // Move file to new location and name
-    const oldFullFilePath = safePathJoin(userUploadsDirectory, file.path)
-    const newFullFilePath = safePathJoin(userUploadsDirectory, newRelativeFilePath)
-    await mkdir(path.dirname(newFullFilePath), { recursive: true })
-    await rename(path.resolve(oldFullFilePath), path.resolve(newFullFilePath))
-
-    // Update file record
-    await updateFile(file.id, user.id, {
-      path: newRelativeFilePath,
-      isReviewed: true,
-    })
-
-    await updateTransactionFiles(transaction.id, user.id, [file.id])
+    await moveUnsortedFileToTransaction(user, file, transaction)
 
     revalidatePath("/unsorted")
     revalidatePath("/transactions")

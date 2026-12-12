@@ -16,6 +16,7 @@ async function main() {
     console.log(
       `   🤖 ${r.serverId}: read ${a.analyzed}, failed ${a.failed}, left for later ${a.skipped}, tokens ${a.tokensUsed}`
     )
+    if (a.saved || a.kept) console.log(`   💾 ${r.serverId}: saved as expenses ${a.saved}, left in Unsorted ${a.kept}`)
   }
 }
 
