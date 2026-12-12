@@ -56,10 +56,18 @@ export function taxYearRange(endYear: number, start: YearStart): TaxYearRange {
   return { endYear, from, to, label }
 }
 
-// The calendar date a moment falls on in a time zone, as yyyy-mm-dd.
-// A date saved without a time is stored at UTC midnight. In Australian time zones, UTC midnight
-// is still the same date, so those keep their own date.
+// The calendar date a transaction falls on, as yyyy-mm-dd.
+// A date saved without a time is stored at exactly UTC midnight and is a calendar date already,
+// so it keeps its own day in every time zone. Anything with a time is read in the chosen zone.
 export function calendarDateIn(date: Date, timeZone: string): string {
+  if (
+    date.getUTCHours() === 0 &&
+    date.getUTCMinutes() === 0 &&
+    date.getUTCSeconds() === 0 &&
+    date.getUTCMilliseconds() === 0
+  ) {
+    return date.toISOString().slice(0, 10)
+  }
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",

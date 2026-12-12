@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { getCurrentUser } from "@/lib/auth"
-import { TaxYearRow } from "@/lib/tax-year"
+import { calendarDateIn, TaxYearRow } from "@/lib/tax-year"
 import { formatCurrency } from "@/lib/utils"
 import { getCategories } from "@/models/categories"
 import Link from "next/link"
@@ -134,7 +134,7 @@ export default async function TaxYearApp({ searchParams }: { searchParams: Promi
                 <Link className="underline" href={`/transactions/${t.id}`}>
                   {t.merchant || t.name || "Untitled"}
                 </Link>{" "}
-                {t.issuedAt ? t.issuedAt.toISOString().slice(0, 10) : ""}{" "}
+                {t.issuedAt ? calendarDateIn(t.issuedAt, timeZone) : ""}{" "}
                 {t.total !== null && t.currencyCode ? formatCurrency(t.total, t.currencyCode) : ""}
               </li>
             ))}

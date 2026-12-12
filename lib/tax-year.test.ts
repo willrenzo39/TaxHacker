@@ -71,6 +71,12 @@ describe("30 June and 1 July in Brisbane time", () => {
     expect(taxYearOf(moment, JULY, BRISBANE)).toBe(2027)
   })
 
+  it("keeps a date saved without a time on its own day in a zone west of UTC too", () => {
+    const firstDay = new Date("2025-07-01T00:00:00.000Z")
+    expect(calendarDateIn(firstDay, "America/Los_Angeles")).toBe("2025-07-01")
+    expect(taxYearOf(firstDay, JULY, "America/Los_Angeles")).toBe(2026)
+  })
+
   it("keeps a receipt timed at 11:59pm on 30 June Brisbane time in the year that ends", () => {
     const moment = new Date("2026-06-30T13:59:00.000Z")
     expect(taxYearOf(moment, JULY, BRISBANE)).toBe(2026)
