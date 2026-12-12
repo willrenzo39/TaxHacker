@@ -237,4 +237,18 @@ describe("syncServer with autoAnalyze", () => {
     expect(result.analysis).toEqual({ analyzed: 0, failed: 1, skipped: 2, tokensUsed: 0 })
     expect(result.lastProcessedUid).toBe(3)
   })
+
+  it("passes the scan balance left after each read to the next one", async () => {
+    const balances: number[] = []
+    const analyze = vi.fn(async (u: User) => {
+      balances.push(u.aiBalance)
+      return { ok: true as const, data: { output: {}, tokensUsed: 10 } }
+    })
+    await syncServer(makeServer({ autoAnalyze: true }), { ...user, aiBalance: 2 } as User, {
+      client: fakeClient([receipt(1, "a.pdf"), receipt(2, "b.pdf"), receipt(3, "c.pdf")]),
+      ingest: ingestAsFile,
+      analyze,
+    })
+    expect(balances).toEqual([2, 1, 0])
+  })
 })

@@ -103,11 +103,13 @@ async function analyzeIngested(
   analyze: (user: User, file: File) => Promise<AnalyzeFileOutcome>
 ): Promise<AnalysisSummary> {
   const summary: AnalysisSummary = { analyzed: 0, failed: 0, skipped: 0, tokensUsed: 0 }
+  // analyzeFile charges the database balance, not this object, so track it locally between files.
+  let current = user
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     let outcome: AnalyzeFileOutcome
     try {
-      outcome = await analyze(user, file)
+      outcome = await analyze(current, file)
     } catch (error) {
       outcome = {
         ok: false,
@@ -119,6 +121,7 @@ async function analyzeIngested(
     if (outcome.ok) {
       summary.analyzed++
       summary.tokensUsed += outcome.data.tokensUsed
+      if (outcome.data.tokensUsed > 0) current = { ...current, aiBalance: current.aiBalance - 1 }
       console.log(`[email-sync] ${server.id}: read ${file.filename} (${outcome.data.tokensUsed} tokens)`)
       continue
     }
