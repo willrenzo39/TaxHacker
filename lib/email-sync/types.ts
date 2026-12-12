@@ -11,6 +11,10 @@ export type ImapMessage = {
   subject?: string
   from?: string
   date?: Date
+  // Bare sender address, lower case (from the From header)
+  fromAddress?: string
+  // Plain-text body (mailparser builds it from the HTML part when there is no text part)
+  text?: string
   attachments: ImapAttachment[]
 }
 
@@ -40,6 +44,9 @@ export type EmailServer = {
   autoAnalyze?: boolean
   // Save a complete, new expense straight away after the AI read (needs autoAnalyze; off by default).
   autoSave?: boolean
+  // Senders (addresses or domains) whose receipts sit in the email body with no attachment.
+  // A listed sender's email with no matching attachment is turned into a PDF and imported.
+  bodyReceiptSenders?: string[]
   status: string
 }
 
@@ -50,6 +57,8 @@ export type ImapClient = {
 export type SyncResult = {
   serverId: string
   processed: number
+  // Of processed: receipts taken from the email body
+  fromBody?: number
   lastProcessedUid?: number
   status: "connected" | "error"
   errorMessage?: string

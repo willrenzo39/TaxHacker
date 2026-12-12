@@ -51,6 +51,7 @@ export function ServerConfigForm({
     syncInterval: server?.syncInterval || 60,
     autoAnalyze: server?.autoAnalyze ?? false,
     autoSave: server?.autoSave ?? false,
+    bodyReceiptSenders: server?.bodyReceiptSenders || [],
     initialSince: server?.initialSince || "",
   })
 
@@ -168,6 +169,28 @@ export function ServerConfigForm({
           value={formData.initialSince}
           onChange={(e) => setFormData((prev) => ({ ...prev, initialSince: e.target.value }))}
         />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="bodyReceiptSenders">Senders whose receipts are in the email body (comma-separated)</Label>
+        <Input
+          id="bodyReceiptSenders"
+          value={formData.bodyReceiptSenders.join(", ")}
+          onChange={(e) =>
+            setFormData((prev) => ({
+              ...prev,
+              bodyReceiptSenders: e.target.value
+                .split(",")
+                .map((sender) => sender.trim())
+                .filter(Boolean),
+            }))
+          }
+          placeholder="receipts@example.com, example.com"
+        />
+        <p className="text-xs text-muted-foreground">
+          An email from one of these with no attachment is saved as a PDF of its text and imported like an
+          attachment. A domain covers its subdomains. Leave empty to import attachments only.
+        </p>
       </div>
 
       <div className="flex items-start space-x-2">

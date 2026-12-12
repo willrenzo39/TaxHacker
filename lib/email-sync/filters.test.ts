@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { attachmentMatchesExtensions, buildSearchCriteria } from "./filters"
+import { attachmentMatchesExtensions, buildSearchCriteria, senderIsListed } from "./filters"
 
 describe("attachmentMatchesExtensions", () => {
   const exts = [".pdf", ".JPG", "png"]
@@ -25,5 +25,25 @@ describe("buildSearchCriteria", () => {
   it("defaults to ALL (entire mailbox) when initialSince is unset or invalid", () => {
     expect(buildSearchCriteria({})).toEqual([["ALL"]])
     expect(buildSearchCriteria({ initialSince: "not-a-date" })).toEqual([["ALL"]])
+  })
+})
+
+describe("senderIsListed", () => {
+  const list = ["billing@linear.app", "@stripe.com", "vercel.com"]
+  it("matches a listed address exactly, any case", () => {
+    expect(senderIsListed("Billing@Linear.app", list)).toBe(true)
+    expect(senderIsListed("someone@linear.app", list)).toBe(false)
+  })
+  it("matches a listed domain and its subdomains", () => {
+    expect(senderIsListed("receipts@stripe.com", list)).toBe(true)
+    expect(senderIsListed("invoice@mail.vercel.com", list)).toBe(true)
+    expect(senderIsListed("x@notvercel.com", list)).toBe(false)
+    expect(senderIsListed("x@vercel.com.evil.io", list)).toBe(false)
+  })
+  it("is off with no list or no sender", () => {
+    expect(senderIsListed("receipts@stripe.com", [])).toBe(false)
+    expect(senderIsListed("receipts@stripe.com", undefined)).toBe(false)
+    expect(senderIsListed(undefined, list)).toBe(false)
+    expect(senderIsListed("not-an-address", list)).toBe(false)
   })
 })
