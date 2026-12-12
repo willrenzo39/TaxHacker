@@ -18,7 +18,7 @@ Checked against upstream main at 97f8a59 (21 Nov 2026).
 
 Use `docker-compose.build.yml` (binds 127.0.0.1, needs a DB password). Not `docker-compose.yml` (all interfaces, postgres/postgres).
 
-`.env`: strong `POSTGRES_PASSWORD`, long random `BETTER_AUTH_SECRET` (never change it, it encrypts the IMAP password), `SELF_HOSTED_MODE=true`, AI key. Default currency AUD.
+`.env`: strong `POSTGRES_PASSWORD`, long random `BETTER_AUTH_SECRET` (never change it, it encrypts the IMAP password), `SELF_HOSTED_MODE=true`, AI key. The default currency is not set in `.env`: it starts as EUR, so choose AUD on the self-hosted setup form (or later in Settings) before any receipt is analysed.
 
 ## Tickets
 
