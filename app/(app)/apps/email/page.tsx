@@ -21,6 +21,7 @@ export type EmailServer = {
   status: "connected" | "error" | "pending" | "paused"
   allowedExtensions: string[]
   syncInterval: number // minutes
+  autoAnalyze?: boolean // read new attachments with the AI on arrival
   addedAt: string
   initialSince?: string // ISO date; bounds the first sync ("" / unset = entire mailbox)
   lastProcessedUid?: number

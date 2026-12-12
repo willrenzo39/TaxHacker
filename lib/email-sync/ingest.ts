@@ -7,7 +7,8 @@ import { updateUser } from "@/models/users"
 import { File, User } from "@/prisma/client"
 import { attachmentMatchesExtensions, buildSearchCriteria } from "./filters"
 import { realImapClient } from "./imap-client"
-import { EmailServer, ImapClient, SyncResult } from "./types"
+import { analyzeFile, AnalyzeFileOutcome } from "@/lib/analyze-file"
+import { AnalysisSummary, EmailServer, ImapClient, SyncResult } from "./types"
 
 type SyncDeps = {
   client?: ImapClient
@@ -15,11 +16,13 @@ type SyncDeps = {
     user: User,
     input: { buffer: Buffer; filename: string; mimetype: string; metadata?: Record<string, unknown> }
   ) => Promise<File>
+  analyze?: (user: User, file: File) => Promise<AnalyzeFileOutcome>
 }
 
 export async function syncServer(server: EmailServer, user: User, deps: SyncDeps = {}): Promise<SyncResult> {
   const client = deps.client ?? realImapClient
   const ingest = deps.ingest ?? ingestUnsortedFile
+  const analyze = deps.analyze ?? analyzeFile
 
   let password: string
   try {
@@ -48,6 +51,7 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
     )
 
     let processed = 0
+    const ingested: File[] = []
     const watermark = server.lastProcessedUid ?? 0
     let maxUid = watermark
 
@@ -57,7 +61,7 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
       if (message.uid <= watermark) continue
       for (const attachment of message.attachments) {
         if (!attachmentMatchesExtensions(attachment.filename, server.allowedExtensions)) continue
-        await ingest(user, {
+        const file = await ingest(user, {
           buffer: attachment.content,
           filename: attachment.filename,
           mimetype: attachment.contentType,
@@ -70,12 +74,15 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
             emailDate: message.date?.toISOString(),
           },
         })
+        ingested.push(file)
         processed++
       }
       if (message.uid > maxUid) maxUid = message.uid
     }
 
-    return { serverId: server.id, processed, lastProcessedUid: maxUid, status: "connected" }
+    const analysis = server.autoAnalyze ? await analyzeIngested(ingested, user, server, analyze) : undefined
+
+    return { serverId: server.id, processed, lastProcessedUid: maxUid, status: "connected", ...(analysis ? { analysis } : {}) }
   } catch (error) {
     return {
       serverId: server.id,
@@ -85,6 +92,45 @@ export async function syncServer(server: EmailServer, user: User, deps: SyncDeps
       errorMessage: error instanceof Error ? error.message : String(error),
     }
   }
+}
+
+// Read newly ingested files with the AI. A failure leaves the file in Unsorted for a manual
+// Analyze, and never fails the sync. Stops early on a rate limit or an empty scan balance.
+async function analyzeIngested(
+  files: File[],
+  user: User,
+  server: EmailServer,
+  analyze: (user: User, file: File) => Promise<AnalyzeFileOutcome>
+): Promise<AnalysisSummary> {
+  const summary: AnalysisSummary = { analyzed: 0, failed: 0, skipped: 0, tokensUsed: 0 }
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    let outcome: AnalyzeFileOutcome
+    try {
+      outcome = await analyze(user, file)
+    } catch (error) {
+      outcome = {
+        ok: false,
+        reason: "analysis_failed",
+        error: error instanceof Error ? error.message : String(error),
+        rateLimited: false,
+      }
+    }
+    if (outcome.ok) {
+      summary.analyzed++
+      summary.tokensUsed += outcome.data.tokensUsed
+      console.log(`[email-sync] ${server.id}: read ${file.filename} (${outcome.data.tokensUsed} tokens)`)
+      continue
+    }
+    summary.failed++
+    console.error(`[email-sync] ${server.id}: could not read ${file.filename}: ${outcome.error}`)
+    const stop = outcome.rateLimited || outcome.reason === "ai_balance_exhausted" || outcome.reason === "subscription_expired"
+    if (stop) {
+      summary.skipped = files.length - i - 1
+      break
+    }
+  }
+  return summary
 }
 
 async function applyResult(userId: string, result: SyncResult) {
